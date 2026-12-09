@@ -1,141 +1,212 @@
 (() => {
   const el = id => document.getElementById(id);
-  const grid = el('adventGrid'), detail = el('adventDetail'), status = el('adventStatus');
-  let state, selected, loading = false;
-  let settings, goals;
-  const pendingPrefix = 'syrnik.advent.pending.';
-  function pendingKey(year, day, task) { return pendingPrefix + [year, day, task].join('.'); }
+  const dialog = el('scratchDialog'), canvas = el('scratchCover');
+  const ctx = canvas.getContext('2d', {willReadFrequently: true});
+  const WIDTH = canvas.width, HEIGHT = canvas.height;
+  let goals, selected, ticket, activePointer = null, previousPoint, lastCheck = 0;
+  let calendarDate = '';
 
-  function offlineState() {
+  function node(tag, text) {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    return element;
+  }
+
+  function season() {
     const now = new Date(Date.now() + 3 * 3600000);
-    const year = now.getUTCFullYear(), count = now.getUTCMonth() === 11 ? now.getUTCDate() : 0;
-    const saved = JSON.parse(localStorage.getItem('syrnik.advent.snapshot') || 'null');
-    const days = Array.from({length: count}, (_, i) => {
-      const day = i + 1;
-      const entry = saved?.year === year && saved.days[i];
-      return entry || {day, goals: [goals[i], goals[(i + 13) % goals.length]], mask: 0};
-    });
-    return {year, days, bot: saved?.bot};
+    return {year: now.getUTCFullYear(), count: now.getUTCMonth() === 11 ? now.getUTCDate() : 0};
   }
 
-  async function request(action) {
-    const origin = location.hostname === '5e1kee.github.io' ? settings.apiOrigin : location.origin;
-    const remote = origin !== location.origin;
-    if (!settings.apiOrigin && location.hostname === '5e1kee.github.io') throw Error();
-    const headers = {};
-    if (remote) {
-      if (new URL(origin).protocol !== 'https:' && origin !== 'http://127.0.0.1:8765') throw Error();
-      let key = localStorage.getItem('syrnik.advent.key');
-      if (!key) {
-        key = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
-        localStorage.setItem('syrnik.advent.key', key);
-      }
-      headers.Authorization = 'Bearer ' + key;
+  function readDay(year, day, snapshot) {
+    const key = 'syrnik.advent.card.' + year + '.' + day;
+    const old = snapshot?.year === year && snapshot.days?.find(entry => entry.day === day);
+    const tasks = [0, 1].map(task => Boolean(old?.mask & (1 << task))
+      || !!localStorage.getItem('syrnik.advent.pending.' + year + '.' + day + '.' + task)
+      || !!localStorage.getItem(key + '.task' + task));
+    const done = tasks.every(Boolean);
+    let code = done && (old?.code || localStorage.getItem(key + '.code'));
+    if (done && !code) {
+      const bytes = crypto.getRandomValues(new Uint8Array(8));
+      code = 'SYR-' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+      localStorage.setItem(key + '.code', code);
     }
-    if (action) headers['Content-Type'] = 'application/json';
-    const response = await fetch(remote ? new URL('/api/advent', origin) : './api/advent', {
-      method: action ? 'POST' : 'GET', headers, body: action && JSON.stringify(action),
-      cache: 'no-store', signal: AbortSignal.timeout(8000)
-    });
-    if (!response.ok) throw Error();
-    return response.json();
-  }
-
-  function node(tag, value) {
-    const item = document.createElement(tag);
-    item.textContent = value;
-    return item;
+    return {year, day, key, tasks, done, code};
   }
 
   function render() {
-    const days = state.days;
-    if (!selected || selected > days.length) selected = days.length;
-    el('adventYear').textContent = state.year;
+    const {year, count} = season();
+    calendarDate = year + '.' + count;
+    if (!selected || selected > count) selected = count;
+    const snapshot = JSON.parse(localStorage.getItem('syrnik.advent.snapshot') || 'null');
+    const detail = el('adventDetail'), grid = el('adventGrid');
+    el('adventYear').textContent = year;
     grid.replaceChildren();
+    detail.replaceChildren();
+    let current;
     for (let day = 1; day <= 31; day++) {
-      const entry = days[day - 1];
+      const entry = day <= count && readDay(year, day, snapshot);
+      if (day === selected) current = entry;
       const button = node('button', String(day));
       button.disabled = !entry;
-      button.setAttribute('aria-label', day + ' декабря' + (entry?.code ? ', выполнено' : ''));
+      button.setAttribute('aria-label', day + ' декабря' + (entry?.done ? ', выполнено' : ''));
       button.setAttribute('aria-pressed', String(day === selected));
-      if (entry?.code) button.classList.add('finished');
+      if (entry?.done) button.classList.add('finished');
       button.onclick = () => { selected = day; render(); };
       grid.append(button);
     }
-    detail.replaceChildren();
-    const entry = days[selected - 1];
-    if (!entry) {
+    if (!current) {
       detail.append(node('p', 'Первое задание откроется 1 декабря в 00:00 по Москве.'));
       return;
     }
     detail.append(node('h3', selected + ' декабря'));
-    entry.goals.forEach((goal, index) => {
-      const label = node('label', ''), checkbox = document.createElement('input');
-      checkbox.type = 'checkbox';
-      checkbox.checked = Boolean(entry.mask & (1 << index)) || !!localStorage.getItem(pendingKey(state.year, entry.day, index));
-      checkbox.disabled = checkbox.checked;
-      checkbox.onchange = () => {
-        localStorage.setItem(pendingKey(state.year, entry.day, index), '1');
-        checkbox.disabled = true;
-        sync();
+    [goals[selected - 1], goals[(selected + 12) % goals.length]].forEach((goal, i) => {
+      const label = node('label', ''), box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = box.disabled = current.tasks[i];
+      box.onchange = () => {
+        localStorage.setItem(current.key + '.task' + i, '1');
+        const updated = readDay(year, current.day, snapshot);
+        render();
+        if (updated.done) openTicket(updated);
       };
-      label.append(checkbox, document.createTextNode(goal));
+      label.append(box, document.createTextNode(goal));
       detail.append(label);
     });
-    if (entry.code) {
-      detail.append(node('p', entry.redeemed ? 'Бот принял промокод.' : 'Отправь этот промокод Telegram-боту.'),
-                    node('code', entry.code));
-      if (!entry.redeemed) {
-        const copy = node('button', 'Скопировать');
-        copy.onclick = async () => {
-          try { await navigator.clipboard.writeText(entry.code); copy.textContent = 'Скопировано'; }
-          catch { status.textContent = 'Выдели код и скопируй вручную.'; }
-        };
-        detail.append(copy);
-        const username = state.bot || settings.botUsername;
-        if (/^[A-Za-z0-9_]{5,32}$/.test(username || '')) {
-          const link = node('a', 'Открыть @' + username);
-          link.href = 'https://t.me/' + username;
-          detail.append(' ', link);
-        }
-      }
+    if (current.done) {
+      const open = node('button', 'Открыть карточку');
+      open.id = 'adventOpenTicket';
+      open.onclick = () => openTicket(current);
+      detail.append(open);
     }
   }
 
-  async function sync() {
-    if (loading) return;
-    loading = true;
-    detail.inert = true;
-    el('adventRetry').hidden = true;
-    status.textContent = 'Загрузка…';
-    try {
-      goals ||= await fetch('./advent-goals.json').then(r => r.json());
-      settings ||= await fetch('./advent-config.json').then(r => r.json());
-      if (!state) { state = offlineState(); render(); }
-      let fresh = await request();
-      const pending = Object.keys(localStorage).filter(key => key.startsWith(pendingPrefix + fresh.year + '.'));
-      for (const key of pending) {
-        const [year, day, task] = key.slice(pendingPrefix.length).split('.').map(Number);
-        if (!fresh.days.some(entry => entry.day === day)) continue;
-        fresh = await request({year, day, task});
-        localStorage.removeItem(key);
-        localStorage.setItem('syrnik.advent.snapshot', JSON.stringify(fresh));
-      }
-      state = fresh;
-      localStorage.setItem('syrnik.advent.snapshot', JSON.stringify(state));
-      render();
-      status.textContent = '';
-    } catch {
-      if (goals) { state = offlineState(); render(); }
-      status.textContent = 'Отметки сохраняются на устройстве. Для получения новых промокодов нужно соединение с сервером календаря.';
-      el('adventRetry').hidden = false;
-    } finally { detail.inert = false; loading = false; }
+  function drawCover() {
+    ctx.globalCompositeOperation = 'source-over';
+    const color = ctx.createLinearGradient(0, 0, WIDTH, HEIGHT);
+    color.addColorStop(0, '#554077');
+    color.addColorStop(.46, '#c2b9e8');
+    color.addColorStop(1, '#75679f');
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    ctx.strokeStyle = 'rgba(255,255,255,.22)';
+    ctx.lineWidth = 2;
+    for (let x = -HEIGHT; x < WIDTH; x += 16) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + HEIGHT, HEIGHT); ctx.stroke();
+    }
+    ctx.fillStyle = '#211b37';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 32px system-ui';
+    ctx.fillText('Сотри покрытие', WIDTH / 2, HEIGHT / 2);
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.strokeStyle = ctx.fillStyle = '#000';
   }
-  function refresh() { if (!el('adventPage').hidden && !document.hidden) sync(); }
-  el('adventRetry').onclick = () => sync();
-  window.addEventListener('hashchange', refresh);
-  document.addEventListener('visibilitychange', refresh);
-  window.addEventListener('online', refresh);
-  setInterval(refresh, 60000);
-  refresh();
+
+  function reveal() {
+    localStorage.setItem(ticket.key + '.revealed', '1');
+    canvas.hidden = true;
+    el('scratchCode').removeAttribute('aria-hidden');
+    el('scratchCopy').hidden = false;
+    el('scratchHint').textContent = 'Твой промокод открыт.';
+    el('scratchCopy').focus();
+    activePointer = null;
+  }
+
+  function openTicket(entry) {
+    ticket = entry;
+    el('scratchTitle').textContent = 'Промокод за ' + entry.day + ' декабря';
+    el('scratchCode').textContent = entry.code;
+    el('scratchCode').setAttribute('aria-hidden', 'true');
+    el('scratchMessage').textContent = '';
+    el('scratchCopy').hidden = true;
+    canvas.hidden = false;
+    el('scratchHint').textContent = 'Зажми кнопку мыши и потри карточку. На телефоне проведи пальцем.';
+    dialog.showModal();
+    if (!ctx || localStorage.getItem(entry.key + '.revealed')) reveal();
+    else { drawCover(); canvas.focus(); }
+  }
+
+  function erase(event) {
+    const rect = canvas.getBoundingClientRect();
+    const x = (event.clientX - rect.left) * WIDTH / rect.width;
+    const y = (event.clientY - rect.top) * HEIGHT / rect.height;
+    ctx.lineWidth = 53; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(previousPoint?.x ?? x, previousPoint?.y ?? y);
+    ctx.lineTo(x, y); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 26.5, 0, 2 * Math.PI); ctx.fill();
+    previousPoint = {x, y};
+  }
+
+  function checkCoverage() {
+    const pixels = ctx.getImageData(0, 0, WIDTH, HEIGHT).data;
+    let cleared = 0, sampled = 0;
+    for (let y = 2; y < HEIGHT; y += 5) {
+      for (let x = 2; x < WIDTH; x += 5) {
+        sampled++;
+        if (pixels[(y * WIDTH + x) * 4 + 3] < 100) cleared++;
+      }
+    }
+    if (cleared / sampled >= .5) reveal();
+  }
+
+  canvas.onpointerdown = event => {
+    if (event.button !== 0 || activePointer !== null) return;
+    activePointer = event.pointerId;
+    previousPoint = null;
+    canvas.setPointerCapture(activePointer);
+    erase(event);
+  };
+  canvas.onpointermove = event => {
+    if (activePointer !== event.pointerId) return;
+    erase(event);
+    if (performance.now() - lastCheck > 90) {
+      lastCheck = performance.now();
+      checkCoverage();
+    }
+  };
+  canvas.onlostpointercapture = () => {
+    if (activePointer !== null && dialog.open) checkCoverage();
+    activePointer = null;
+  };
+  canvas.onkeydown = event => {
+    if (['Enter', ' '].includes(event.key)) { event.preventDefault(); reveal(); }
+  };
+  el('scratchCopy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(ticket.code);
+      el('scratchMessage').textContent = 'Промокод скопирован.';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(el('scratchCode'));
+      const selection = getSelection();
+      selection.removeAllRanges(); selection.addRange(range);
+      el('scratchMessage').textContent = 'Код выделен. Выбери «Копировать».';
+    }
+  };
+  el('scratchClose').onclick = () => dialog.close();
+  dialog.onclose = () => { activePointer = null; el('adventOpenTicket')?.focus(); };
+
+  async function load() {
+    try {
+      const response = await fetch('./advent-goals.json');
+      if (!response.ok) throw Error();
+      goals = await response.json();
+      render();
+      el('adventStatus').textContent = '';
+      el('adventRetry').hidden = true;
+    } catch {
+      el('adventStatus').textContent = 'Не удалось открыть календарь. Попробуй ещё раз.';
+      el('adventRetry').hidden = false;
+    }
+  }
+  el('adventRetry').onclick = load;
+  window.addEventListener('storage', () => { if (goals) render(); });
+  function refreshDate() {
+    const {year, count} = season();
+    if (goals && calendarDate !== year + '.' + count) render();
+  }
+  document.addEventListener('visibilitychange', refreshDate);
+  setInterval(refreshDate, 60000);
+  load();
 })();

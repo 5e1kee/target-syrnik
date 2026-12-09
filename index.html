@@ -170,7 +170,10 @@
     #adventDetail h3{margin:0 0 10px}
     #adventDetail label{display:flex;align-items:center;gap:10px;padding:8px 0}
     #adventDetail input{width:18px;height:18px;accent-color:var(--purple);flex:none}
-    #adventDetail code{display:inline-block;color:var(--mint);margin:6px 12px 6px 0;user-select:all}
+    .scratch-ticket{position:relative;display:grid;place-items:center;height:116px;margin:18px 0;background:#192e33;border:1px solid #63908d;border-radius:14px;overflow:hidden}
+    .scratch-ticket code{color:#c3ffe6;font-size:clamp(16px,4.4vw,25px);letter-spacing:.04em;user-select:all}
+    .scratch-ticket canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+    .scratch-ticket canvas:focus-visible{outline:3px solid white;outline-offset:-5px;border-radius:14px}
   </style>
 </head>
 <body>
@@ -1119,6 +1122,19 @@
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshAfterReturn();});
   })();
   </script>
+  <dialog class="modal" id="scratchDialog" aria-labelledby="scratchTitle" aria-describedby="scratchHint">
+    <h2 id="scratchTitle">Промокод дня</h2>
+    <p class="subtitle" id="scratchHint"></p>
+    <div class="scratch-ticket">
+      <code id="scratchCode"></code>
+      <canvas id="scratchCover" width="600" height="200" tabindex="0" role="button" aria-label="Стереть покрытие. С клавиатуры нажмите Enter или пробел."></canvas>
+    </div>
+    <div class="modal-actions">
+      <button type="button" id="scratchClose">Закрыть</button>
+      <button type="button" class="primary" id="scratchCopy" hidden>Скопировать код</button>
+    </div>
+    <p role="status" id="scratchMessage"></p>
+  </dialog>
   <script src="./advent.js"></script>
 </body>
 </html>
