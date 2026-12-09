@@ -2,9 +2,9 @@
   "id": "./index.html",
   "name": "Target: Syrnik",
   "short_name": "Syrnik",
-  "description": "Цели, ежедневный огонёк с бонусами E, таймеры и магазин наград.",
+  "description": "Личные цели, таймеры, магазин наград и адвент-календарь со скретч-карточками.",
   "lang": "ru",
-  "start_url": "./index.html",
+  "start_url": "./",
   "scope": "./",
   "shortcuts": [
     { "name": "Адвент-календарь", "url": "./index.html#advent", "icons": [{"src":"./icons/icon-192.png","sizes":"192x192"}] }
