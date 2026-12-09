@@ -157,6 +157,20 @@
     .task-deadline{font-size:10px;color:#8eacc9;margin-top:4px;font-variant-numeric:tabular-nums}
     .compact .streak-card{padding:12px;margin-top:9px}.compact .streak-week{margin-top:8px}
     @media(max-width:390px){.streak-card{padding:13px 12px}.streak-dot{width:24px;height:24px}.streak-week{gap:3px}.streak-today{font-size:9px}}
+    .primary-nav{grid-template-columns:repeat(3,minmax(0,1fr))}
+    #adventPage{padding-top:20px}
+    #adventPage>p{color:var(--muted)}
+    #adventGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:18px 0}
+    #adventPage button{color:var(--white);background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:8px}
+    #adventGrid button{min-height:40px;padding:4px;font-weight:700}
+    #adventGrid button:disabled{opacity:.42}
+    #adventGrid button.finished{color:var(--mint)}
+    #adventGrid button[aria-pressed=true]{border-color:var(--purple);background:#322b52}
+    #adventDetail{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px}
+    #adventDetail h3{margin:0 0 10px}
+    #adventDetail label{display:flex;align-items:center;gap:10px;padding:8px 0}
+    #adventDetail input{width:18px;height:18px;accent-color:var(--purple);flex:none}
+    #adventDetail code{display:inline-block;color:var(--mint);margin:6px 12px 6px 0;user-select:all}
   </style>
 </head>
 <body>
@@ -176,6 +190,7 @@
         <nav class="primary-nav" role="tablist" aria-label="Раздел приложения">
           <button id="goalsNav" class="nav-btn" type="button" role="tab" aria-selected="true" aria-controls="goalsPage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 9v6M9 12h6"/></svg>Цели</button>
           <button id="shopNav" class="nav-btn" type="button" role="tab" aria-selected="false" aria-controls="shopPage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16l-1.4 12H5.4L4 8zM8 9V7a4 4 0 0 1 8 0v2"/></svg>Магазин</button>
+          <button id="adventNav" class="nav-btn" type="button" role="tab" aria-selected="false" aria-controls="adventPage">❄ Адвент</button>
         </nav>
         <div id="goalsHero">
         <p class="headline">Маленький цели <em>на большие хотелки</em></p>
@@ -228,6 +243,14 @@
       </div>
 
       </section><!-- /goalsPage -->
+      <section id="adventPage" class="shop-page" role="tabpanel" aria-labelledby="adventNav" hidden>
+        <h2>Адвент-календарь</h2>
+        <p>Декабрь <span id="adventYear"></span> · Две мини-цели в день</p>
+        <div id="adventGrid" aria-label="Дни декабря"></div>
+        <div id="adventDetail"></div>
+        <p id="adventStatus" role="status"></p>
+        <button id="adventRetry" type="button" hidden>Повторить</button>
+      </section>
       <section id="shopPage" class="shop-page" role="tabpanel" aria-labelledby="shopNav" hidden>
         <div class="shop-intro">
           <h2>Магазин <span>хотелок 🛍️</span></h2>
@@ -847,11 +870,15 @@
     // Вкладки — две страницы одного приложения. Общий баланс и общее хранилище.
     function setPage(page){
       const isShop=page==='shop';
-      $('goalsPage').hidden=isShop;$('shopPage').hidden=!isShop;$('goalsHero').hidden=isShop;
-      $('goalsNav').setAttribute('aria-selected',String(!isShop));$('shopNav').setAttribute('aria-selected',String(isShop));
+      for (const name of ['goals','shop','advent']) {
+        $(name+'Page').hidden=name!==page;
+        $(name+'Nav').setAttribute('aria-selected',String(name===page));
+      }
+      $('goalsHero').hidden=page!=='goals';
       if(isShop)renderShop();
     }
-    function pageFromHash(){return location.hash==='#shop'?'shop':'goals';}
+    function pageFromHash(){return ['#shop','#advent'].includes(location.hash)?location.hash.slice(1):'goals';}
+    $('adventNav').addEventListener('click',()=>{location.hash='advent';});
     $('goalsNav').addEventListener('click',()=>{setPage('goals');if(location.hash!=='#goals')location.hash='goals';window.scrollTo(0,0);});
     $('shopNav').addEventListener('click',()=>{setPage('shop');if(location.hash!=='#shop')location.hash='shop';window.scrollTo(0,0);});
     window.addEventListener('hashchange',()=>{setPage(pageFromHash());window.scrollTo(0,0);});
@@ -1092,5 +1119,6 @@
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshAfterReturn();});
   })();
   </script>
+  <script src="./advent.js"></script>
 </body>
 </html>

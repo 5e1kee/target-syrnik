@@ -6,6 +6,9 @@
   "lang": "ru",
   "start_url": "./index.html",
   "scope": "./",
+  "shortcuts": [
+    { "name": "Адвент-календарь", "url": "./index.html#advent", "icons": [{"src":"./icons/icon-192.png","sizes":"192x192"}] }
+  ],
   "display": "standalone",
   "background_color": "#090d19",
   "theme_color": "#0b1020",
